@@ -28,6 +28,11 @@ describe("analyze fixtures", () => {
 		expect(a.findings.find((f) => f.rule === "project/missing-macro-file")).toMatchObject({ file: "0:/sys/config.g", line: 5 });
 	});
 
+	it("lets sensors that reserve no pin share P\"124.dummy\"", async () => {
+		const found = await rules({ "0:/sys/config.g": 'M308 S12 P"124.dummy" Y"mcu-temp" A"SB2040 MCU"\nM308 S13 P"124.dummy" Y"drivers" A"SB2040 Driver Temp"\n' });
+		expect(found).not.toContain("project/pin-already-used");
+	});
+
 	it("never lets a password through", async () => {
 		const a = await check(BROKEN);
 		expect(JSON.stringify(a)).not.toContain("s3cr3tPassw0rd");

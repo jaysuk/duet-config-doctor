@@ -14,7 +14,7 @@
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
-    "dwc-gcode-core": "^1.41.0",
+    "dwc-gcode-core": "^1.41.1",
     "dwc-plugin-runtime": "^0.8.9"
   },
   "devDependencies": {
