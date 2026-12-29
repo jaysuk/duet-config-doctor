@@ -1,0 +1,11 @@
+# GitHub Release titles for duet-config-doctor, one per line (blank lines and # comments ignored).
+# Picked by version index (semver-sorted), wrapping if it runs out. Doctor puns.
+First Appointment
+Say Ahh
+Second Opinion
+Clean Bill of Health
+Take Two And Rescan
+House Call
+Bedside Manner
+Routine Checkup
+Full Physical

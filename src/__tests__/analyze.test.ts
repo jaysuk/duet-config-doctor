@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+
+import { analyze, BOARD_TXT_RULE } from "../model/analyze";
+import { BROKEN, CNC, COREXY, EXPRESSIONS, TOOLCHANGER, corexyModel, scanCard, type Card } from "./fixtures";
+
+const check = async (card: Card, model: unknown = corexyModel(), opts: Parameters<typeof scanCard>[1] = {}) =>
+	analyze(await scanCard(card, opts), model, new Date(2026, 0, 2));
+const rules = async (card: Card) => (await check(card)).findings.map((f) => f.rule);
+
+describe("analyze fixtures", () => {
+	it("finds nothing in a clean CoreXY with a toolboard, and matches the machine", async () => {
+		const a = await check(COREXY);
+		expect(a.findings).toEqual([]);
+		expect(a.rows.length).toBeGreaterThan(20);
+		expect(a.rows.filter((r) => r.status !== "match")).toEqual([]);
+		expect(a).toMatchObject({ partial: false, hasConfig: true, firmwareVersion: "3.7.0", firmwareKnown: true });
+	});
+
+	it.each([["toolchanger", TOOLCHANGER], ["CNC", CNC], ["expressions", EXPRESSIONS]])("finds no errors in the %s config", async (_n, card) => {
+		expect((await check(card)).findings.filter((f) => f.severity === "error")).toEqual([]);
+	});
+
+	it("finds the deliberate mistakes", async () => {
+		const a = await check(BROKEN);
+		expect(a.findings.map((f) => f.rule)).toEqual(expect.arrayContaining([
+			"project/pin-already-used", "project/missing-macro-file", "project/undefined-symbol", "syntax/lexer-error",
+		]));
+		expect(a.findings.find((f) => f.rule === "project/missing-macro-file")).toMatchObject({ file: "0:/sys/config.g", line: 5 });
+	});
+
+	it("never lets a password through", async () => {
+		const a = await check(BROKEN);
+		expect(JSON.stringify(a)).not.toContain("s3cr3tPassw0rd");
+		expect(JSON.stringify(await check(COREXY))).not.toContain("correct-horse-battery");
+	});
+});
+
+describe("false reports that are removed", () => {
+	it("ignores pins and definitions repeated outside the start-up files", async () => {
+		expect(await rules({ "0:/sys/config.g": "M574 X1 S1 P\"io0.in\"\n", "0:/sys/homex.g": "M574 X1 S1 P\"io0.in\"\n" })).toEqual([]);
+	});
+
+	it("ignores optional tool macros and guarded includes", async () => {
+		expect(await rules({ "0:/sys/config.g": "M563 P0\nT0\nif fileexists(\"0:/sys/a.g\")\n  M98 P\"a.g\"\n" })).toEqual([]);
+	});
+
+	it("does not call a file missing when it is on the card but unreadable", async () => {
+		const a = await check({ "0:/sys/config.g": "M98 P\"a.g\"\n", "0:/sys/a.g": "G4" }, corexyModel(), { fail: ["0:/sys/a.g"] });
+		expect(a.findings.filter((f) => f.rule === "project/missing-macro-file")).toEqual([]);
+		expect(a.partial).toBe(true);
+	});
+
+	it("does not read G10 L2 P1 as a tool", async () => {
+		expect(await rules({ "0:/sys/config.g": "G10 L2 P1 X0 Y0\n" })).toEqual([]);
+	});
+
+	it("labels findings that depend on unread files", async () => {
+		const a = await check({ "0:/sys/config.g": "M106 P3 S1\n", "0:/sys/a.g": "G4" }, corexyModel(), { fail: ["0:/sys/a.g"] });
+		expect(a.findings.find((f) => f.rule === "project/undefined-symbol")?.unreliable).toBe(true);
+	});
+
+	it("downgrades a missing file behind a condition", async () => {
+		const a = await check({ "0:/sys/config.g": "if true\n  M98 P\"a.g\"\n" });
+		expect(a.findings.find((f) => f.rule === "project/missing-macro-file")).toMatchObject({ severity: "warning", conditional: true });
+	});
+});
+
+describe("options", () => {
+	it("assumes a firmware version when none is reported", async () => {
+		expect((await check(COREXY, {})).firmwareKnown).toBe(false);
+	});
+
+	it("checks board.txt only on STM32 boards", async () => {
+		const card = { "0:/sys/config.g": "G90\n", "0:/sys/board.txt": "nonsense line\n" };
+		const stm = { boards: [{ canAddress: 0, firmwareName: "RepRapFirmware for STM32 based Boards", firmwareVersion: "3.6.0" }] };
+		expect((await check(card, stm)).findings.map((f) => f.rule)).toContain(BOARD_TXT_RULE);
+		expect((await check(card)).findings.map((f) => f.rule)).not.toContain(BOARD_TXT_RULE);
+	});
+
+	it("has no comparison without config.g", async () => {
+		expect(await check({ "0:/macros/a": "G4" })).toMatchObject({ hasConfig: false, rows: [] });
+	});
+
+	it("notes start-up files changed since the machine started", async () => {
+		const a = await check({ "0:/sys/config.g": "G90" }, { state: { time: "2026-01-02T00:00:00", upTime: 172800 } });
+		expect(a.changedSinceStart).toEqual(["0:/sys/config.g"]);
+	});
+});
+
+describe("menu files", () => {
+	it("finds an image that is on the card, and reports one that is not", async () => {
+		const card = { "0:/sys/config.g": "G90\n", "0:/menu/main": "image R0 C0 L\"a.img\"\nimage R20 C0 L\"b.img\"\n", "0:/menu/a.img": "x" };
+		const missing = (await check(card)).findings.filter((f) => f.rule === "menu/image-missing");
+		expect(missing.map((f) => f.line)).toEqual([2]);
+	});
+});

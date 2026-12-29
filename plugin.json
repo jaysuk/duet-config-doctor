@@ -1,0 +1,16 @@
+{
+	"id": "ConfigDoctor",
+	"name": "Config Doctor",
+	"author": "James Skitt",
+	"version": "0.1.0",
+	"license": "GPL-3.0-or-later",
+	"homepage": "https://github.com/jaysuk/duet-config-doctor",
+	"dwcVersion": "auto-major",
+	"tags": [
+		"config",
+		"diagnostics",
+		"troubleshooting",
+		"lint",
+		"report"
+	]
+}
