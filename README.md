@@ -6,7 +6,7 @@ compares them with what the running machine reports. It works the same on a stan
 It is read-only. It never edits a configuration file and never sends G-code. The one file it writes is its
 own ignore list, `0:/sys/ConfigDoctor/ignore.json`, and only when you ask.
 
-It has been tested against sample files and a simulated DWC, not on real hardware.
+It has been tested on real hardware.
 
 ## Install
 
