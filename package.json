@@ -1,6 +1,6 @@
 {
   "name": "duet-config-doctor",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Check a RepRapFirmware machine's configuration files for mistakes and compare them with the running machine. A Duet Web Control 3.7 plugin.",
   "private": true,
   "license": "GPL-3.0-or-later",
