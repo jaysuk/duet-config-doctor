@@ -51,6 +51,14 @@ const RULE_BY_ID = new Map(RULES.map((r) => [r.id, r]));
 
 export const BOARD_TXT_RULE = "boardTxt/problem";
 
+export const STRING_JOIN_RULE = "text/unjoined-string";
+const STRING_JOIN_MESSAGE = "Text is joined with ^ outside curly braces, so only the quoted part is used. Put the whole value in braces, for example S{\"text\" ^ var.name}";
+
+/** `S"text" ^ var.x`: RRF stops at the closing quote (StringParser::GetQuotedString); ^ only works inside `{...}`. */
+export function hasUnjoinedString(line: string): boolean {
+	return /^\s*[GMT]\d+(?:\.\d+)?\b[^;"{]*(?:"(?:[^"]|"")*"[^;"{]*?)*?[A-Z]"(?:[^"]|"")*"\s*\^/i.test(line);
+}
+
 /** True when the diagnostic is one this plugin knows to be wrong, so it is not shown. */
 function isFalseReport(d: Diagnostic, project: Project, listed: ReadonlySet<string>): boolean {
 	if (d.rule === "project/missing-macro-file") {
@@ -178,7 +186,16 @@ export function analyze(scan: ScanResult, model: unknown, now: Date = new Date()
 		});
 	};
 
+	// The rest of such a line is read as stray parameters, one report each: say what is wrong once instead.
+	const joined = new Set<string>();
 	for (const d of diagnostics) {
+		const source = byVirtual.get(d.file);
+		if (d.rule.startsWith("dictionary/") && source && hasUnjoinedString(linesOf(source)[d.line] ?? "")) {
+			const key = `${d.file}:${d.line}`;
+			if (!joined.has(key)) push(d.file, d.line, STRING_JOIN_RULE, "warning", "syntax", STRING_JOIN_MESSAGE, "");
+			joined.add(key);
+			continue;
+		}
 		const rule = RULE_BY_ID.get(d.rule);
 		push(d.file, d.line, d.rule, d.severity, rule?.category ?? "data", d.message, rule?.description ?? "");
 	}

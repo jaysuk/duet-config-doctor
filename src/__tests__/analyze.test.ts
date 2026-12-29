@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { analyze, BOARD_TXT_RULE } from "../model/analyze";
+import { analyze, BOARD_TXT_RULE, hasUnjoinedString, STRING_JOIN_RULE } from "../model/analyze";
 import { BROKEN, CNC, COREXY, EXPRESSIONS, TOOLCHANGER, corexyModel, scanCard, type Card } from "./fixtures";
 
 const check = async (card: Card, model: unknown = corexyModel(), opts: Parameters<typeof scanCard>[1] = {}) =>
@@ -32,6 +32,17 @@ describe("analyze fixtures", () => {
 		const a = await check(BROKEN);
 		expect(JSON.stringify(a)).not.toContain("s3cr3tPassw0rd");
 		expect(JSON.stringify(await check(COREXY))).not.toContain("correct-horse-battery");
+	});
+});
+
+describe("text joined outside braces", () => {
+	it("is reported once, not once per stray letter", async () => {
+		const found = (await check({ "0:/sys/config.g": "var RunTime = 1\nM118 S\"Print start time is \" ^ var.RunTime\n" })).findings;
+		expect(found.map((f) => [f.rule, f.line])).toEqual([[STRING_JOIN_RULE, 2]]);
+	});
+
+	it("leaves correct lines alone", () => {
+		for (const line of ["M118 S{\"a\" ^ var.b}", "M118 S\"a ^ b\"", "M118 S\"a\" ; \"b\" ^ c", "echo \"a\" ^ var.b"]) expect(hasUnjoinedString(line), line).toBe(false);
 	});
 });
 
