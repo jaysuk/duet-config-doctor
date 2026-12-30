@@ -61,6 +61,9 @@
 		"structure_document-error": "Blocks may not run the way the indentation suggests.",
 		"structure_macro-command-not-last": "The other commands on the line may not run as expected.",
 		"structure_capitalised-meta-keyword": "The keyword is not recognised, so the logic around it is lost.",
+		"structure_undeclared-variable": "The line fails. On an echo, if, while, var, global or set line, that also stops the file.",
+		"structure_variable-already-declared": "The line fails. On an echo, if, while, var, global or set line, that also stops the file.",
+		"structure_missing-global": "The line fails. On an echo, if, while, var, global or set line, that also stops the file.",
 		"dictionary_unknown-command": "Unless a matching custom macro exists, nothing happens.",
 		"dictionary_unknown-parameter": "The parameter is ignored or rejected, so a setting you expect may not be applied.",
 		"dictionary_wrong-kind": "The value may be rejected or read as something else.",
@@ -91,6 +94,8 @@
 		"data_height-map-error": "Mesh compensation cannot use this height map.",
 		"objectModel_unknown-path": "The expression fails when the line runs.",
 		"objectModel_deprecated-path": "It may stop working in a later firmware version.",
+		"globals_used-too-early": "The line fails when the machine starts. On an echo, if, while, var, global or set line, the settings after it are not applied either.",
+		"globals_may-not-exist": "If this runs before the global is created, the line fails. Create it in config.g, or check it with exists() first.",
 		"boardTxt_problem": "The board may start with a default instead of the setting you wrote."
 	},
 	"ignoreDialog": {

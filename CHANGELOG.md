@@ -2,6 +2,19 @@
 
 Release notes for each version. The GitHub Release body for a version is taken from its section here.
 
+## [Unreleased]
+
+### ✨ New
+
+- **Globals at start-up:** follows `config.g` and the files it runs, and reports a global used before it is created.
+- **Globals that may not exist yet:** warns when a file uses a global that only another macro creates, or that start-up creates only under a condition. A file run by a macro that creates the global first is fine, and so is anything `daemon.g` creates.
+- **Local variables:** reports a `var` that is not declared, is used too early, is out of scope, is declared twice, or belongs to the file that called the macro.
+- **`set`** on a global that no file creates is reported.
+
+### 🐛 Fixed
+
+- A global checked with `exists()` was reported as never defined, both in the check itself and where the check protects it.
+
 ## [1.0.0] - 2026-12-29
 
 First release. **Config Doctor** checks your RepRapFirmware configuration files for mistakes and compares them with what the running machine reports. For DWC 3.7, standalone and SBC.

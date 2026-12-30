@@ -13,6 +13,7 @@ import { bootRun, type BootFile, type BootRun } from "./boot";
 import { compareConfig, otherSetters, type Row } from "./compare";
 import { machineEnv, type MachineEnv } from "./env";
 import { sortFindings, type Finding } from "./findings";
+import { GLOBAL_MAY_NOT_EXIST_RULE, GLOBAL_TOO_EARLY_RULE, globalProblems } from "./globals";
 import { collectSecrets, isSensitiveLine, safeLine, scrub } from "./redact";
 import type { ScannedFile, ScanResult, Skipped } from "./scan";
 
@@ -35,6 +36,7 @@ export interface Analysis {
 /** Rules that depend on having read every file. */
 const NEEDS_EVERY_FILE = new Set([
 	"project/undefined-symbol", "project/missing-macro-file", "project/order-dependency", "menu/target-missing", "menu/image-missing",
+	GLOBAL_MAY_NOT_EXIST_RULE, GLOBAL_TOO_EARLY_RULE,
 ]);
 
 /**
@@ -198,6 +200,12 @@ export function analyze(scan: ScanResult, model: unknown, now: Date = new Date()
 		}
 		const rule = RULE_BY_ID.get(d.rule);
 		push(d.file, d.line, d.rule, d.severity, rule?.category ?? "data", d.message, rule?.description ?? "");
+	}
+
+	const isPresent = (path: string): boolean | null =>
+		scan.listed.has(`0:/${path}`) ? true : partial || !/^(sys|macros|filaments)\//.test(path) ? null : false;
+	for (const p of globalProblems(project, isPresent)) {
+		push(p.file, p.line, p.rule, p.rule === GLOBAL_TOO_EARLY_RULE ? "error" : "warning", "project", p.message, "");
 	}
 
 	// board.txt is read only by the STM32 build of the firmware.

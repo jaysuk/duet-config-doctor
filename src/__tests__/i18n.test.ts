@@ -5,6 +5,7 @@ import { RULES } from "dwc-gcode-core";
 import { describe, expect, it } from "vitest";
 
 import { BOARD_TXT_RULE } from "../model/analyze";
+import { GLOBAL_MAY_NOT_EXIST_RULE, GLOBAL_TOO_EARLY_RULE } from "../model/globals";
 import en from "../i18n/en.json";
 
 const lookup = (key: string): unknown => key.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], en);
@@ -31,7 +32,7 @@ describe("i18n", () => {
 	});
 
 	it("explains every rule", () => {
-		const ids = [...RULES.map((r) => r.id), BOARD_TXT_RULE];
+		const ids = [...RULES.map((r) => r.id), BOARD_TXT_RULE, GLOBAL_MAY_NOT_EXIST_RULE, GLOBAL_TOO_EARLY_RULE];
 		expect(ids.filter((id) => typeof lookup(`why.${id.replace("/", "_")}`) !== "string")).toEqual([]);
 		expect([...new Set(RULES.map((r) => r.category))].filter((c) => !lookup(`category.${c}`))).toEqual([]);
 	});
