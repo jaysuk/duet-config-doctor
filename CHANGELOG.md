@@ -2,7 +2,9 @@
 
 Release notes for each version. The GitHub Release body for a version is taken from its section here.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-30
+
+Config Doctor now follows variables through your files, so it knows when a global has been checked with `exists()`, where it is created, and in what order.
 
 ### ✨ New
 
