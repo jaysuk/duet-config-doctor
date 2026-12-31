@@ -68,6 +68,52 @@ describe("globals after start-up", () => {
 	});
 });
 
+describe("a global created under a condition and used under the same one", () => {
+	const MON = "#sensors.filamentMonitors > 0";
+	const under = (cond: string, line: string): string => lines(`if ${cond}`, T + line);
+	it.each<[string, Card]>([
+		["in a macro that daemon.g runs", { "sys/config.g": "G90\n", "sys/daemon.g": "M98 P\"/macros/d.g\"\n", "macros/d.g": under(`!exists(global.a) && ${MON}`, "global a = 1") + lines(`if ${MON}`, T + "var was = global.a == 2", T + "set global.a = 3") }],
+		["in config.g and a macro", { "sys/config.g": under(MON, "global a = 1"), "macros/m": under("#sensors.filamentMonitors != 0", "echo global.a") }],
+		["in a file run under that condition", { "sys/config.g": under(MON, "global a = 1") + under(MON, "M98 P\"g.g\""), "sys/g.g": "echo global.a\n" }],
+		["a setting nothing changes", { "sys/config.g": "global on = true\n" + under("global.on", "global a = 1"), "macros/m": under("global.on", "echo global.a") }],
+	])("is fine: %s", async (_name, files) => expect(await found(files)).toEqual([]));
+
+	it("still warns under another condition, or when a macro changes the setting", async () => {
+		expect(await found({ "sys/config.g": under(MON, "global a = 1"), "macros/m": under("#fans > 0", "echo global.a") })).toEqual(["warning globals/may-not-exist macros/m:2"]);
+		expect(await found({ "sys/config.g": "global on = true\n" + under("global.on", "global a = 1"), "macros/m": under("global.on", "echo global.a"), "macros/on": "set global.on = true\n" }))
+			.toEqual(["warning globals/may-not-exist macros/m:2"]);
+	});
+	it("still reports it at start-up under another condition", async () => {
+		expect(await found({ "sys/config.g": under(MON, "global a = 1") + under("#fans > 0", "echo global.a") })).toEqual(["warning globals/may-not-exist sys/config.g:4"]);
+	});
+});
+
+describe("a missing file whose call depends on another file being there", () => {
+	const FLAG = "global on = fileexists(\"0:/macros/extra.g\")\n";
+	const CALL = lines("if exists(global.on)", T + "if global.on", T + T + "M98 P\"0:/macros/extra-flush.g\"");
+	const missing = "warning project/missing-macro-file macros/m:3";
+	it("is fine while that file is absent, wherever the result is kept", async () => {
+		expect(await found({ "sys/config.g": FLAG, "macros/m": CALL })).toEqual([]);
+		expect(await found({ "sys/config.g": "G90\n", "sys/daemon.g": lines("if !exists(global.on)", T + FLAG.trim()), "macros/m": CALL })).toEqual([]);
+		expect(await found({ "sys/config.g": lines("if fileexists(\"0:/macros/extra.g\")", T + "M98 P\"0:/macros/extra-flush.g\"") })).toEqual([]);
+	});
+	it("is reported once that file is there", async () => {
+		expect(await found({ "sys/config.g": FLAG, "macros/m": CALL, "macros/extra.g": "G90\n" })).toEqual([missing]);
+	});
+	it("is reported when the value isn't certain", async () => {
+		expect(await found({ "sys/config.g": FLAG, "macros/m": CALL, "macros/on": "set global.on = true\n" })).toEqual([missing]);
+		expect(await found({ "sys/config.g": lines("if network.interfaces[0].type = \"wifi\"", T + FLAG.trim(), "else", T + "global on = true"), "macros/m": CALL })).toEqual([missing]);
+	});
+	it("is reported when another macro makes the call possible", async () => {
+		const files = { "sys/config.g": "G90\n", "macros/a": "global z = 1\n", "macros/m": lines("if exists(global.z)", T + "M98 P\"0:/macros/gone.g\"") };
+		expect(await found(files)).toEqual(["warning project/missing-macro-file macros/m:2"]);
+	});
+	it("is reported in the branch that does run", async () => {
+		expect(await found({ "sys/config.g": FLAG, "macros/m": lines("if !global.on", T + "M98 P\"0:/macros/basic.g\"") })).toEqual(["warning project/missing-macro-file macros/m:2"]);
+		expect(await found({ "sys/config.g": FLAG + "M98 P\"gone.g\"\n" })).toEqual(["error project/missing-macro-file sys/config.g:2"]);
+	});
+});
+
 describe("when files could not be read", () => {
 	it("does not guess about what an unread file creates", async () => {
 		const a = await analysis({ "sys/config.g": "M98 P\"g.g\"\necho global.a\n", "sys/g.g": "global a = 1\n", "macros/a": "global a = 1\n" }, { fail: ["0:/sys/g.g"] });

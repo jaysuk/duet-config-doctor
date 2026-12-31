@@ -13,7 +13,7 @@ import { bootRun, type BootFile, type BootRun } from "./boot";
 import { compareConfig, otherSetters, type Row } from "./compare";
 import { machineEnv, type MachineEnv } from "./env";
 import { sortFindings, type Finding } from "./findings";
-import { GLOBAL_MAY_NOT_EXIST_RULE, GLOBAL_TOO_EARLY_RULE, globalProblems } from "./globals";
+import { GLOBAL_MAY_NOT_EXIST_RULE, GLOBAL_TOO_EARLY_RULE, followFiles, type Followed } from "./globals";
 import { collectSecrets, isSensitiveLine, safeLine, scrub } from "./redact";
 import type { ScannedFile, ScanResult, Skipped } from "./scan";
 
@@ -62,12 +62,13 @@ export function hasUnjoinedString(line: string): boolean {
 }
 
 /** True when the diagnostic is one this plugin knows to be wrong, so it is not shown. */
-function isFalseReport(d: Diagnostic, project: Project, listed: ReadonlySet<string>): boolean {
+function isFalseReport(d: Diagnostic, project: Project, listed: ReadonlySet<string>, neverRuns: Followed["neverRuns"]): boolean {
 	if (d.rule === "project/missing-macro-file") {
 		const call = project.calls.find((c) => !c.resolved && !c.dynamic && c.from.file === d.file && c.from.line === d.line && d.message.includes(`, ${c.to},`));
 		if (call === undefined) return false;
 		// Outside the folders read, or on the card but not read: not known to be missing.
 		if (!REQUIRED_CALLS.has(call.via) || !/^(sys|macros|filaments)\//.test(call.to) || listed.has(`0:/${call.to}`)) return true;
+		if (neverRuns(d.file, d.line)) return true;
 		// `if fileexists(...)` around the call: the file being absent is planned for.
 		const name = call.to.slice(call.to.lastIndexOf("/") + 1);
 		return (project.files.get(call.from.file)?.text ?? "").toLowerCase().split("\n").some((l) => l.includes("fileexists") && l.includes(name));
@@ -134,8 +135,12 @@ export function analyze(scan: ScanResult, model: unknown, now: Date = new Date()
 	const startUp = scan.files.filter((f) => boot.certainFiles.has(f.path));
 	const startUpProject = loadProject(startUp.map((f) => ({ path: f.virtual, text: f.text })), projectOptions);
 
+	const isPresent = (path: string): boolean | null =>
+		scan.listed.has(`0:/${path}`) ? true : partial || !/^(sys|macros|filaments)\//.test(path) ? null : false;
+	const followed = followFiles(project, isPresent);
+
 	const diagnostics = [
-		...diagnoseProject(project, diagnoseOptions).filter((d) => !START_UP_ONLY.has(d.rule) && !isFalseReport(d, project, scan.listed)),
+		...diagnoseProject(project, diagnoseOptions).filter((d) => !START_UP_ONLY.has(d.rule) && !isFalseReport(d, project, scan.listed, followed.neverRuns)),
 		...diagnoseProject(startUpProject, diagnoseOptions).filter((d) => START_UP_ONLY.has(d.rule)),
 	];
 
@@ -202,9 +207,7 @@ export function analyze(scan: ScanResult, model: unknown, now: Date = new Date()
 		push(d.file, d.line, d.rule, d.severity, rule?.category ?? "data", d.message, rule?.description ?? "");
 	}
 
-	const isPresent = (path: string): boolean | null =>
-		scan.listed.has(`0:/${path}`) ? true : partial || !/^(sys|macros|filaments)\//.test(path) ? null : false;
-	for (const p of globalProblems(project, isPresent)) {
+	for (const p of followed.problems) {
 		push(p.file, p.line, p.rule, p.rule === GLOBAL_TOO_EARLY_RULE ? "error" : "warning", "project", p.message, "");
 	}
 

@@ -5,7 +5,7 @@
  */
 
 import {
-	forgetMissing, traceVariables, UNKNOWN_GLOBALS,
+	forgetConditions, forgetMissing, globalsKey, parseAssignment, parseExpression, traceVariables, UNKNOWN_GLOBALS,
 	type ExprNode, type GcodeDocument, type GlobalsState, type Project, type ProjectCall, type VariableSite, type VariableStatus,
 } from "dwc-gcode-core";
 
@@ -25,12 +25,18 @@ const canonical = (path: string): string => path.replace(/\\/g, "/").replace(/^\
 
 interface Seen { file: string; site: VariableSite; statuses: Set<VariableStatus> }
 
+export interface Followed {
+	problems: Array<GlobalProblem>;
+	/** Whether a line of commands (0-based) can't run with the files now on the card, whatever globals there are. */
+	neverRuns: (file: string, line: number) => boolean;
+}
+
 /** `isPresent` says whether a file (canonical path) is on the card; null when that isn't known. */
-export function globalProblems(project: Project, isPresent: (canonical: string) => boolean | null): Array<GlobalProblem> {
+export function followFiles(project: Project, isPresent: (canonical: string) => boolean | null): Followed {
 	const docs = new Map<string, { path: string; doc: GcodeDocument }>();
 	for (const [path, { doc }] of project.files) if (doc !== null && "blocks" in doc) docs.set(canonical(path), { path, doc });
 	const config = docs.get("sys/config.g");
-	if (config === undefined) return [];
+	if (config === undefined) return { problems: [], neverRuns: () => false };
 
 	const callsAt = new Map<string, Array<ProjectCall>>();
 	const called = new Set<string>();
@@ -41,10 +47,33 @@ export function globalProblems(project: Project, isPresent: (canonical: string) 
 		if (call.resolved && canonical(call.from.file) !== call.to) called.add(call.to);
 	}
 
-	const knownCondition = (node: ExprNode): boolean | null => {
+	const set = new Set<string>();
+	const values = new Map<string, Array<ExprNode>>();
+	for (const { doc } of docs.values()) for (const line of doc.lines) {
+		if (line.meta === "set") {
+			const name = /\bset\s+global\.(\w+)/i.exec(line.raw)?.[1];
+			if (name !== undefined) set.add(name);
+		} else if (line.meta === "global") {
+			const a = parseAssignment(line.raw);
+			if (a !== null) values.set(a.name, [...values.get(a.name) ?? [], parseExpression(a.expression).ast]);
+		}
+	}
+
+	const fileCheck = (node: ExprNode): boolean | null => {
 		if (node.type !== "call" || node.name !== "fileexists" || node.args.length !== 1) return null;
 		const [name] = node.args;
 		return name.type === "string" && /^(\d+:)?\//.test(name.value) ? isPresent(canonical(name.value)) : null;
+	};
+	/** `global on = fileexists("...")` that no file changes afterwards: what it holds follows from the card. */
+	const flags = new Map<string, boolean>();
+	for (const [name, given] of values) {
+		const answers = new Set(given.map(fileCheck));
+		const [answer] = answers;
+		if (!set.has(name) && answers.size === 1 && answer !== null) flags.set(name, answer);
+	}
+	const knownCondition = (node: ExprNode): boolean | null => {
+		if (node.type === "path" && node.root === "global" && node.segments.length === 2 && typeof node.segments[1] === "string") return flags.get(node.segments[1]) ?? null;
+		return fileCheck(node);
 	};
 
 	const memo = new Map<string, GlobalsState | null>();
@@ -54,7 +83,7 @@ export function globalProblems(project: Project, isPresent: (canonical: string) 
 		const file = docs.get(key);
 		if (file === undefined || stack.includes(key) || stack.length >= MAX_DEPTH) return forgetMissing(globals);
 		// The callers above matter only where a file runs itself again.
-		const id = JSON.stringify([key, seen === null ? "" : pass, globals.others, [...globals.known].sort(), stack.length > 1 ? stack : ""]);
+		const id = JSON.stringify([key, seen === null ? "" : pass, globalsKey(globals), stack.length > 1 ? stack : ""]);
 		const before = memo.get(id);
 		if (before !== undefined) return before;
 		if (seen !== null) visited.add(key);
@@ -97,9 +126,10 @@ export function globalProblems(project: Project, isPresent: (canonical: string) 
 	for (const { file } of starting.values()) startUpFiles.add(file);
 
 	const later = new Map<string, Seen>();
-	let globals = startUp ?? UNKNOWN_GLOBALS;
+	// By the time these files run, a global that any file sets may no longer be what start-up tested.
+	let globals = forgetConditions(startUp ?? UNKNOWN_GLOBALS, set);
 	// In SBC mode this runs straight after config.g.
-	if (docs.has("sys/dsf-config.g")) globals = run("sys/dsf-config.g", globals, [], later, "later") ?? UNKNOWN_GLOBALS;
+	if (docs.has("sys/dsf-config.g")) globals = forgetConditions(run("sys/dsf-config.g", globals, [], later, "later") ?? UNKNOWN_GLOBALS, set);
 	// daemon.g runs by itself, over and over, so what it creates is there soon after start-up. It often never ends.
 	const daemon = new Map<string, Seen>();
 	run("sys/daemon.g", globals, [], daemon, "daemon");
@@ -140,5 +170,18 @@ export function globalProblems(project: Project, isPresent: (canonical: string) 
 	for (const s of uses(later)) {
 		if (!s.statuses.has("defined") && !s.statuses.has("unknown")) report(GLOBAL_MAY_NOT_EXIST_RULE, s, maybe);
 	}
-	return problems;
+
+	const linesRun = new Map<string, Set<number>>();
+	const neverRuns = (path: string, line: number): boolean => {
+		const file = docs.get(canonical(path));
+		if (file === undefined) return false;
+		let ran = linesRun.get(path);
+		if (ran === undefined) {
+			const lines = new Set<number>();
+			linesRun.set(path, ran = lines);
+			traceVariables(file.doc, { knownCondition, afterCommands: (at, now) => { lines.add(at); return forgetMissing(now); } });
+		}
+		return !ran.has(line);
+	};
+	return { problems, neverRuns };
 }
