@@ -2,7 +2,7 @@
 
 Release notes for each version. The GitHub Release body for a version is taken from its section here.
 
-## [Unreleased]
+## [1.1.1] - 2026-12-31
 
 ### 🐛 Fixed
 
