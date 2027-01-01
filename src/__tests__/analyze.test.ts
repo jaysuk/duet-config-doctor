@@ -70,6 +70,31 @@ describe("false reports that are removed", () => {
 		expect(await rules({ "0:/sys/config.g": "G10 L2 P1 X0 Y0\n" })).toEqual([]);
 	});
 
+	// Each of these also checks a case that must still be reported, so a filter that hides too much fails too.
+	const undefinedIn = async (config: string, others: Card = {}) =>
+		(await check({ "0:/sys/config.g": config, ...others })).findings.filter((f) => f.rule === "project/undefined-symbol").map((f) => f.line);
+
+	it("knows M558 without K sets up probe 0", async () => {
+		expect(await undefinedIn("M558 P5 C\"io3.in\" H5 F120 T6000\nG31 K0 P500 X0 Y0 Z1\n")).toEqual([]);
+		expect(await undefinedIn("M558 K1 P5 C\"io3.in\" H5 F120 T6000\nG31 K0 P500 X0 Y0 Z1\n")).toEqual([2]);
+	});
+
+	it("knows X, Y and Z always exist", async () => {
+		expect(await undefinedIn("M574 X1 Y1 Z1 S3\n")).toEqual([]);
+		expect(await undefinedIn("M574 U1 S3\n")).toEqual([1]);
+	});
+
+	it("reads a negative number as none", async () => {
+		expect(await undefinedIn("M563 P0 H-1 F-1\n")).toEqual([]);
+		expect(await undefinedIn("M563 P0 H5\n")).toEqual([1]);
+	});
+
+	it("finds a filament by its folder when no G-code in it was read", async () => {
+		const folder = { "0:/filaments/PLA/notes.txt": "x" };
+		expect(await undefinedIn("M701 S\"PLA\"\n", folder)).toEqual([]);
+		expect(await undefinedIn("M701 S\"PETG\"\n", folder)).toEqual([1]);
+	});
+
 	it("labels findings that depend on unread files", async () => {
 		const a = await check({ "0:/sys/config.g": "M106 P3 S1\n", "0:/sys/a.g": "G4" }, corexyModel(), { fail: ["0:/sys/a.g"] });
 		expect(a.findings.find((f) => f.rule === "project/undefined-symbol")?.unreliable).toBe(true);
