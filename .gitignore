@@ -4,3 +4,4 @@ pkg/
 coverage/
 *.zip
 *.log
+graphify-out/
