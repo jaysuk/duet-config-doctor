@@ -2,6 +2,14 @@
 
 Release notes for each version. The GitHub Release body for a version is taken from its section here.
 
+## [1.1.2] - 2027-01-01
+
+A maintenance release: nothing changes in how Config Doctor works.
+
+### 🔧 Internal
+
+- More tests for the filters that remove false "used but never defined" reports: probe 0, the X, Y and Z axes, negative numbers meaning "none", and filament folders.
+
 ## [1.1.1] - 2026-12-31
 
 ### 🐛 Fixed
